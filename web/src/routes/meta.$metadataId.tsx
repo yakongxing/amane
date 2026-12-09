@@ -23,6 +23,7 @@ import {
   IconCheck,
   IconCrop,
   IconExternalLink,
+  IconFileInfo,
   IconFolders,
   IconGitMerge,
   IconLanguage,
@@ -43,6 +44,7 @@ import { Suspense, useCallback, useEffect, useMemo, useRef, useState } from "rea
 import { useTranslation } from "react-i18next";
 import { z } from "zod";
 import {
+  batchMetadataMutation,
   batchMetadataUserTagsMutation,
   createUserTagsMutation,
   deleteMetadataMutation,
@@ -63,6 +65,7 @@ import type {
   MetadataTranslateResponse,
 } from "@/client/types.gen";
 import { FacetBadge } from "@/components/media/facet-badge";
+import { FavoriteStarButton } from "@/components/media/favorite-star";
 import { LockChip, LockToggle, type LockProps } from "@/components/media/field-lock";
 import { UserTagActions } from "@/components/media/user-tag-add";
 import { VrBadge } from "@/components/media/vr-badge";
@@ -76,7 +79,7 @@ import { extractErrorMessage } from "@/lib/api-error";
 import { confirm } from "@/lib/confirm";
 import { USER_TAG_FACET_LIST } from "@/lib/facets";
 import { FIELD_LABEL_KEY, LOCKABLE_FIELDS } from "@/lib/media/metadata-fields";
-import { proxyImageUrl } from "@/lib/utils";
+import { formatFileSize, proxyImageUrl } from "@/lib/utils";
 import { ProxyImage } from "@/components/media/proxy-image";
 import { CommentSection } from "@/components/media/comment-section";
 import { PlaybackPanel } from "@/components/media/playback-panel";
@@ -320,6 +323,19 @@ function TitleDetailPage() {
 
   const ensureTagsMutation = useMutation(createUserTagsMutation());
   const applyTagsMutation = useMutation(batchMetadataUserTagsMutation());
+
+  const favoriteMutation = useMutation({
+    ...batchMetadataMutation(),
+    onSuccess: () => {
+      invalidateDetail();
+      void queryClient.invalidateQueries({ queryKey: listMetadataQueryKey() });
+    },
+    onError: (err) =>
+      notifications.show({
+        message: extractErrorMessage(err, t("common:toast.operationFailed")),
+        color: "red",
+      }),
+  });
 
   const [pendingLock, setPendingLock] = useState<MetadataField | null>(null);
   const [lockTarget, setLockTarget] = useState<{ id: number; fields: MetadataField[] } | null>(
@@ -682,9 +698,24 @@ function TitleDetailPage() {
 
         <Stack gap="sm" style={{ flex: "2 1 280px", minWidth: 260 }}>
           <div>
-            <Title order={2} ff="monospace">
-              {item.number}
-            </Title>
+            <Group gap="xs" align="center" wrap="nowrap">
+              <Title order={2} ff="monospace">
+                {item.number}
+              </Title>
+              <FavoriteStarButton
+                isFavorite={item.is_favorite}
+                loading={favoriteMutation.isPending}
+                iconSize={20}
+                onToggle={() =>
+                  favoriteMutation.mutate({
+                    body: {
+                      ids: [id],
+                      action: item.is_favorite ? "unfavorite" : "favorite",
+                    },
+                  })
+                }
+              />
+            </Group>
             {item.title && (
               <Group gap={4} align="center" wrap="nowrap">
                 <Text c="dimmed">{item.title}</Text>
@@ -722,7 +753,7 @@ function TitleDetailPage() {
             {item.score != null && (
               <FieldBlock label={t("detail.fields.score")} lock={lockProps("score")}>
                 <Badge color="yellow" variant="light" leftSection={<IconStar size={12} />}>
-                  {item.score.toFixed(1)}
+                  {item.score.toFixed(2)}
                 </Badge>
               </FieldBlock>
             )}
@@ -969,7 +1000,19 @@ function TitleDetailPage() {
                     <Text size="sm" truncate="end" ff="monospace">
                       {f.path}
                     </Text>
-                    <FilePhaseBadges phase={f} />
+                    <Group gap={4}>
+                      <Badge
+                        size="xs"
+                        variant="light"
+                        color="lime"
+                        c="var(--mantine-color-text)"
+                        leftSection={<IconFileInfo size={10} aria-hidden />}
+                        title={t("library:columns.size")}
+                      >
+                        {formatFileSize(f.size)}
+                      </Badge>
+                      <FilePhaseBadges phase={f} variant="light" />
+                    </Group>
                   </Stack>
                   <Badge size="sm" variant="light">
                     {f.status}
